@@ -186,6 +186,12 @@ class AsyncVectorEnv(VectorEnv):
         _, successes = zip(*[pipe.recv() for pipe in self.parent_pipes])
         self._raise_if_errors(successes)
 
+    def reset(self, *, seed=None, options=None):
+        if seed is not None:
+            self.seed(seed)
+        self.reset_async()
+        return self.reset_wait()
+
     def reset_async(self):
         self._assert_is_running()
         if self._state != AsyncState.DEFAULT:
@@ -231,7 +237,7 @@ class AsyncVectorEnv(VectorEnv):
 
         if not self.shared_memory:
             self.observations = concatenate(
-                results, self.observations, self.single_observation_space
+                self.single_observation_space, results, self.observations
             )
 
         return deepcopy(self.observations) if self.copy else self.observations
@@ -294,7 +300,7 @@ class AsyncVectorEnv(VectorEnv):
 
         if not self.shared_memory:
             self.observations = concatenate(
-                observations_list, self.observations, self.single_observation_space
+                self.single_observation_space, observations_list, self.observations
             )
 
         return (
@@ -568,6 +574,8 @@ def _worker(index, env_fn, pipe, parent_pipe, shared_memory, error_queue):
             command, data = pipe.recv()
             if command == "reset":
                 observation = env.reset()
+                if isinstance(observation, tuple) and len(observation) == 2:
+                    observation = observation[0]
                 pipe.send((observation, True))
             elif command == "step":
                 observation, reward, done, info = env.step(data)
@@ -622,6 +630,8 @@ def _worker_shared_memory(index, env_fn, pipe, parent_pipe, shared_memory, error
             command, data = pipe.recv()
             if command == "reset":
                 observation = env.reset()
+                if isinstance(observation, tuple) and len(observation) == 2:
+                    observation = observation[0]
                 write_to_shared_memory(
                     index, observation, shared_memory, observation_space
                 )
